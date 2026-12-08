@@ -70,9 +70,9 @@ export default async function (tv) {
     await click(tv, '#close');
     if (REAL && r === 0) {
       await tv.waitFor(`!!document.querySelector('.track')`);
-      const res = await kids[0].eval(`(async () => { const n = await (await import('/js/net.js')).backend(); const u = await n.signIn(); try { await n.setPlayer('${code}', u, { p0: 2 }); return 'written'; } catch (e) { return 'denied'; } })()`);
+      const res = await kids[0].eval(`(async () => { const n = await (await import(new URL('js/net.js', location.href).href)).backend(); const u = await n.signIn(); try { await n.setPlayer('${code}', u, { p0: 2 }); return 'written'; } catch (e) { return 'denied'; } })()`);
       ok(res === 'denied', '마감 뒤에 말 번호를 바꾸려 하면 서버가 거절 (' + res + ')');
-      const res2 = await kids[0].eval(`(async () => { const n = await (await import('/js/net.js')).backend(); try { await n.updateRoom('${code}', { phase: 'final' }); return 'written'; } catch (e) { return 'denied'; } })()`);
+      const res2 = await kids[0].eval(`(async () => { const n = await (await import(new URL('js/net.js', location.href).href)).backend(); try { await n.updateRoom('${code}', { phase: 'final' }); return 'written'; } catch (e) { return 'denied'; } })()`);
       ok(res2 === 'denied', '학생은 방 문서를 못 고침 (' + res2 + ')');
     }
     await tv.waitFor(`!!document.querySelector('.track')`);
