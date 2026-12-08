@@ -52,9 +52,10 @@ export async function launch({ headless = true, width = 1366, height = 768 } = {
   const logs = [];
   // 탭 하나를 연다. 첫 탭이 t 이고, t.newPage() 로 탭을 더 열 수 있다(선생님 화면 + 아이 화면 여럿 시험)
   let pages = 0;
-  async function openPage() {
+  async function openPage(opt = {}) {
   const tag = pages++ ? `[탭${pages}] ` : '';
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const ctx = opt.isolated ? (await send('Target.createBrowserContext')).browserContextId : undefined; // isolated: 다른 기기처럼(로그인·저장소 따로)
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...(ctx ? { browserContextId: ctx } : {}) });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => send(m, p, sessionId);
   await s('Page.enable');

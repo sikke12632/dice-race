@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.env.OUT || join(ROOT, '작업', '캡처');
 const BASE = process.env.BASE || 'http://127.0.0.1:8140/';
+// REAL=1: 진짜 Firestore 로(학생 탭은 서로 다른 기기처럼 따로 로그인)
+const REAL = !!process.env.REAL;
+const M = REAL ? '' : 'mock';
 export const options = { width: 1366, height: 768 };
 
 const PICKS = [
@@ -24,7 +27,7 @@ export default async function (tv) {
   const front = (t) => t.send('Page.bringToFront');
   const shot = async (t, f) => { await front(t); await t.sleep(300); await t.shot(join(OUT, f)); };
 
-  await tv.goto(BASE + 'tv.html?mock');
+  await tv.goto(BASE + 'tv.html?' + M);
   await tv.eval(`localStorage.clear(); localStorage.setItem('dk-fast','1'); localStorage.setItem('dk-sound','0'); location.reload()`);
   await tv.sleep(800);
   await tv.waitFor(`!!document.querySelector('#make')`);
@@ -37,9 +40,9 @@ export default async function (tv) {
 
   const kids = [];
   for (let i = 0; i < PICKS.length; i++) {
-    const k = await tv.newPage();
+    const k = await tv.newPage({ isolated: REAL });
     await k.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await k.goto(BASE + `index.html?mock&room=${code}&uid=k${i}`);
+    await k.goto(BASE + `index.html?${M}&room=${code}&uid=k${i}`);
     await k.waitFor(`!!document.querySelector('#name')`);
     await k.eval(`document.querySelector('#name').value = ${JSON.stringify(PICKS[i].name)}; document.querySelector('#go').click()`);
     kids.push(k);
@@ -65,6 +68,13 @@ export default async function (tv) {
     await tv.waitFor(`document.querySelectorAll('.chip.done').length === 4`);
     if (r === 0) await shot(tv, '04-tv-pick.png');
     await click(tv, '#close');
+    if (REAL && r === 0) {
+      await tv.waitFor(`!!document.querySelector('.track')`);
+      const res = await kids[0].eval(`(async () => { const n = await (await import('/js/net.js')).backend(); const u = await n.signIn(); try { await n.setPlayer('${code}', u, { p0: 2 }); return 'written'; } catch (e) { return 'denied'; } })()`);
+      ok(res === 'denied', '마감 뒤에 말 번호를 바꾸려 하면 서버가 거절 (' + res + ')');
+      const res2 = await kids[0].eval(`(async () => { const n = await (await import('/js/net.js')).backend(); try { await n.updateRoom('${code}', { phase: 'final' }); return 'written'; } catch (e) { return 'denied'; } })()`);
+      ok(res2 === 'denied', '학생은 방 문서를 못 고침 (' + res2 + ')');
+    }
     await tv.waitFor(`!!document.querySelector('.track')`);
     const lanes = await tv.eval(`document.querySelectorAll('.lane').length`);
     const expect = new Set(PICKS.map((p) => p.v[r])).size;
