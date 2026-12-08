@@ -1,0 +1,40 @@
+rules_version = '2';
+// 주사위 경마 전용 Firestore 규칙. 콘솔(Firestore Database → 규칙)에 통째로 붙여 넣고 게시한다.
+// 로그인은 익명 로그인만 쓴다(학생은 가입 없이 닉네임만).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function roomOf(code) { return get(/databases/$(database)/documents/dk_rooms/$(code)).data; }
+    function isOwner(code) { return signedIn() && roomOf(code).owner == request.auth.uid; }
+    function nameOk(d) { return !('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 8); }
+    function pickKey(code) { return 'p' + string(roomOf(code).round); }
+    function pickOk(d, code) { return !(pickKey(code) in d) || (d[pickKey(code)] is int && d[pickKey(code)] >= 1 && d[pickKey(code)] <= 36); }
+
+    match /dk_rooms/{code} {
+      allow read: if signedIn();
+      // 방은 TV(선생님 화면) 기기가 만들고 그 기기만 고친다.
+      // 같은 번호의 남의 방은 12시간이 지나야 새 방으로 덮을 수 있다.
+      allow create: if signedIn() && code.matches('^[0-9]{4}$') && request.resource.data.owner == request.auth.uid;
+      allow update: if signedIn() && (resource.data.owner == request.auth.uid
+        || (request.resource.data.owner == request.auth.uid && request.time > resource.data.at + duration.value(12, 'h')));
+      allow delete: if false;
+
+      match /players/{uid} {
+        allow read: if signedIn();
+        // 학생: 자기 문서만. 이름은 언제나, 말 번호는 「예측 받는 중」에 그 판 칸만 바꿀 수 있다(마감 뒤에는 못 바꿈).
+        allow create: if signedIn() && request.auth.uid == uid && nameOk(request.resource.data)
+          && (request.resource.data.keys().hasOnly(['name', 'at'])
+            || (roomOf(code).phase == 'pick' && request.resource.data.keys().hasOnly(['name', 'at', pickKey(code)]) && pickOk(request.resource.data, code)));
+        allow update: if (signedIn() && request.auth.uid == uid && nameOk(request.resource.data)
+          && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'at'])
+            || (roomOf(code).phase == 'pick'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'at', pickKey(code)])
+              && pickOk(request.resource.data, code))))
+          || isOwner(code);
+        // 학생은 스스로 나갈 수 있고, 선생님은 내보낼 수 있다
+        allow delete: if signedIn() && (request.auth.uid == uid || isOwner(code));
+      }
+    }
+  }
+}
